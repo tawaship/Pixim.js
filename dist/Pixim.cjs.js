@@ -1,5 +1,5 @@
 /*!
- * @tawaship/pixim.js - v1.15.2
+ * @tawaship/pixim.js - v1.16.0
  * 
  * @require pixi.js v^5.3.2
  * @require howler.js v^2.2.0 (If use sound)
@@ -363,24 +363,66 @@ class Container extends PIXI.Container {
 class Layer extends PIXI.Container {
 }
 /**
+ * Arrays for each depth that hold a snapshot of the children being traversed.
+ * They are reused every frame instead of creating a new array for each container.
+ *
  * @ignore
  */
-function taskHandler(obj, e) {
+const _taskBuffers = [];
+/**
+ * Number of arrays in `_taskBuffers` that are in use.
+ * A traversal started during another traversal (e.g. by calling `ticker.update()` in a task) uses the arrays from this depth, so it does not overwrite the arrays in use.
+ *
+ * @ignore
+ */
+let _taskTop = 0;
+/**
+ * @ignore
+ */
+function taskHandler(obj, e, depth) {
     if (obj instanceof Container) {
         obj.updateTask(e);
         if (!obj.taskEnabledChildren) {
             return;
         }
     }
-    const children = [];
-    for (let i = 0; i < obj.children.length; i++) {
-        children.push(obj.children[i]);
+    const src = obj.children;
+    const n = src.length;
+    if (n === 0) {
+        return;
     }
-    for (let i = 0; i < children.length; i++) {
+    // Copy the children at this point, so that adding or removing children in tasks does not affect this traversal.
+    const children = _taskBuffers[depth] || (_taskBuffers[depth] = []);
+    for (let i = 0; i < n; i++) {
+        children[i] = src[i];
+    }
+    // The array keeps the length of the previous use, so iterate by n.
+    for (let i = 0; i < n; i++) {
         const child = children[i];
         if (child instanceof PIXI.Container) {
-            taskHandler(child, e);
+            // The arrays up to this depth are in use.
+            _taskTop = depth + 1;
+            taskHandler(child, e, depth + 1);
         }
+    }
+    // Do not keep references to the removed objects.
+    for (let i = 0; i < n; i++) {
+        children[i] = null;
+    }
+}
+/**
+ * Executes the tasks of all containers in the tree.
+ *
+ * @ignore
+ */
+function updateTasks(stage, e) {
+    const base = _taskTop;
+    try {
+        taskHandler(stage, e, base);
+    }
+    finally {
+        // The arrays used by this traversal are no longer in use, even if an exception has been thrown.
+        _taskTop = base;
     }
 }
 class Application extends Emitter {
@@ -406,7 +448,7 @@ class Application extends Emitter {
         const ticker = this._piximData.app.ticker;
         ticker.add((delta) => {
             //TaskManager.done({ delta });
-            taskHandler(this._piximData.app.stage, { delta });
+            updateTasks(this._piximData.app.stage, { delta });
         });
         if (autoAdjust) {
             if (autoAdjust === true) {

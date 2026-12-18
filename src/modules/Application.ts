@@ -89,9 +89,25 @@ export interface IDestroyOptions {
 export class Layer extends PixiContainer {}
 
 /**
+ * Arrays for each depth that hold a snapshot of the children being traversed.
+ * They are reused every frame instead of creating a new array for each container.
+ * 
  * @ignore
  */
-function taskHandler(obj: PixiContainer, e: ITickerData): void {
+const _taskBuffers: (DisplayObject | null)[][] = [];
+
+/**
+ * Number of arrays in `_taskBuffers` that are in use.
+ * A traversal started during another traversal (e.g. by calling `ticker.update()` in a task) uses the arrays from this depth, so it does not overwrite the arrays in use.
+ * 
+ * @ignore
+ */
+let _taskTop: number = 0;
+
+/**
+ * @ignore
+ */
+function taskHandler(obj: PixiContainer, e: ITickerData, depth: number): void {
 	if (obj instanceof Container) {
 		obj.updateTask(e);
 		
@@ -100,18 +116,50 @@ function taskHandler(obj: PixiContainer, e: ITickerData): void {
 		}
 	}
 	
-	const children: DisplayObject[] = [];
+	const src: DisplayObject[] = obj.children;
+	const n: number = src.length;
 	
-	for (let i = 0; i < obj.children.length; i++) {
-		children.push(obj.children[i]);
+	if (n === 0) {
+		return;
 	}
 	
-	for (let i = 0; i < children.length; i++) {
+	// Copy the children at this point, so that adding or removing children in tasks does not affect this traversal.
+	const children: (DisplayObject | null)[] = _taskBuffers[depth] || (_taskBuffers[depth] = []);
+	
+	for (let i = 0; i < n; i++) {
+		children[i] = src[i];
+	}
+	
+	// The array keeps the length of the previous use, so iterate by n.
+	for (let i = 0; i < n; i++) {
 		const child = children[i];
 		
 		if (child instanceof PixiContainer) {
-			taskHandler(child, e);
+			// The arrays up to this depth are in use.
+			_taskTop = depth + 1;
+			taskHandler(child, e, depth + 1);
 		}
+	}
+	
+	// Do not keep references to the removed objects.
+	for (let i = 0; i < n; i++) {
+		children[i] = null;
+	}
+}
+
+/**
+ * Executes the tasks of all containers in the tree.
+ * 
+ * @ignore
+ */
+function updateTasks(stage: PixiContainer, e: ITickerData): void {
+	const base: number = _taskTop;
+	
+	try {
+		taskHandler(stage, e, base);
+	} finally {
+		// The arrays used by this traversal are no longer in use, even if an exception has been thrown.
+		_taskTop = base;
 	}
 }
 
@@ -146,7 +194,7 @@ export class Application extends Emitter {
 		
 		ticker.add((delta: number) => {
 			//TaskManager.done({ delta });
-			taskHandler(this._piximData.app.stage, { delta });
+			updateTasks(this._piximData.app.stage, { delta });
 		});
 		
 		if (autoAdjust) {

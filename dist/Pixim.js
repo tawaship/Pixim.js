@@ -1,5 +1,5 @@
 /*!
- * @tawaship/pixim.js - v1.15.2
+ * @tawaship/pixim.js - v1.16.0
  * 
  * @require pixi.js v^5.3.2
  * @require howler.js v^2.2.0 (If use sound)
@@ -22,7 +22,7 @@
             }
         })), n.default = e, Object.freeze(n);
     }
-    window.console.log("%c pixim.js%cv1.15.2 %c", "color: #FFF; background: #03F; padding: 5px; border-radius:12px 0 0 12px; margin-top: 5px; margin-bottom: 5px;", "color: #FFF; background: #F33; padding: 5px;  border-radius:0 12px 12px 0;", "padding: 5px;");
+    window.console.log("%c pixim.js%cv1.16.0 %c", "color: #FFF; background: #03F; padding: 5px; border-radius:12px 0 0 12px; margin-top: 5px; margin-bottom: 5px;", "color: #FFF; background: #F33; padding: 5px;  border-radius:0 12px 12px 0;", "padding: 5px;");
     var PIXI__namespace = _interopNamespaceDefault(PIXI), Emitter$1 = function() {
         this._events = {};
     };
@@ -271,16 +271,30 @@
         }
         return PixiContainer && (Layer.__proto__ = PixiContainer), Layer.prototype = Object.create(PixiContainer && PixiContainer.prototype), 
         Layer.prototype.constructor = Layer, Layer;
-    }(PIXI.Container);
-    function taskHandler(obj, e) {
+    }(PIXI.Container), _taskBuffers = [], _taskTop = 0;
+    function taskHandler(obj, e, depth) {
         if (!(obj instanceof Container) || (obj.updateTask(e), obj.taskEnabledChildren)) {
-            for (var children = [], i = 0; i < obj.children.length; i++) {
-                children.push(obj.children[i]);
+            var src = obj.children, n = src.length;
+            if (0 !== n) {
+                for (var children = _taskBuffers[depth] || (_taskBuffers[depth] = []), i = 0; i < n; i++) {
+                    children[i] = src[i];
+                }
+                for (var i$1 = 0; i$1 < n; i$1++) {
+                    var child = children[i$1];
+                    child instanceof PIXI.Container && (_taskTop = depth + 1, taskHandler(child, e, depth + 1));
+                }
+                for (var i$2 = 0; i$2 < n; i$2++) {
+                    children[i$2] = null;
+                }
             }
-            for (var i$1 = 0; i$1 < children.length; i$1++) {
-                var child = children[i$1];
-                child instanceof PIXI.Container && taskHandler(child, e);
-            }
+        }
+    }
+    function updateTasks(stage, e) {
+        var base = _taskTop;
+        try {
+            taskHandler(stage, e, base);
+        } finally {
+            _taskTop = base;
         }
     }
     var Application = function(Emitter) {
@@ -300,7 +314,7 @@
                 roots: {},
                 contents: {}
             }, this._piximData.app.ticker.add((function(delta) {
-                taskHandler(this$1$1._piximData.app.stage, {
+                updateTasks(this$1$1._piximData.app.stage, {
                     delta: delta
                 });
             })), autoAdjust && (this.autoAdjuster = !0 === autoAdjust ? function() {

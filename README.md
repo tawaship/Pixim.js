@@ -233,3 +233,9 @@ this.task.add([
 	}
 ]);
 ```
+
+## Version history
+
+### 1.16.0
+
+- Reduced the per-frame load of task processing: arrays are no longer created for each container every frame. Tasks are executed in the same order and timing as before, so no changes are required.
