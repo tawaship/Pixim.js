@@ -5,6 +5,10 @@
   "main": "dist/Pixim.cjs.js",
   "module": "dist/Pixim.esm.js",
   "types": "types/Pixim.d.ts",
+  "files": [
+    "dist",
+    "types"
+  ],
   "scripts": {
     "rollup": "rollup -c rollup.config.js --bundleConfigAsCjs",
     "d": "tsc --target ES5 --emitDeclarationOnly --outDir types/ --declaration",
